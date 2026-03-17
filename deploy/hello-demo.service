@@ -1,0 +1,16 @@
+[Unit]
+Description=Hello Demo Go Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/hello-demo
+ExecStart=/opt/hello-demo/hello-demo
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

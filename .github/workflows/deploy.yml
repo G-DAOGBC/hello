@@ -1,0 +1,60 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - name: Build binary
+        run: |
+          GOOS=linux GOARCH=amd64 go build -o hello-demo .
+
+      - name: Deploy via SSH
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          source: "hello-demo"
+          target: "/tmp/hello-demo"
+
+      - name: Execute deploy script
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script: |
+            cd /tmp/hello-demo
+            chmod +x hello-demo
+            
+            # 停止旧服务
+            sudo systemctl stop hello-demo || true
+            
+            # 移动新二进制文件到部署目录
+            sudo mv hello-demo /opt/hello-demo/
+            
+            # 启动新服务
+            sudo systemctl start hello-demo
+            
+            # 清理临时文件
+            rm -rf /tmp/hello-demo
+            
+            echo "Deployment completed at $(date)"
