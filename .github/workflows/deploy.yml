@@ -1,5 +1,9 @@
 name: Deploy to Server
 
+env:
+  # Set to "true" when you want to run the deploy job; build/test still run regardless.
+  DEPLOY_ENABLED: "false"
+
 on:
   push:
     branches:
@@ -8,8 +12,47 @@ on:
   workflow_dispatch:  # 允许手动触发
 
 jobs:
+  build-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.25'
+
+      - name: Run unit tests
+        run: go test ./...
+
+      - name: Static analysis
+        run: go vet ./...
+
+      - name: Build binary (verification only)
+        run: GOOS=linux GOARCH=amd64 go build -o hello-demo .
+
+      - name: Validate binary artifact
+        run: |
+          set -euo pipefail
+          test -x hello-demo
+          file hello-demo | grep -q 'ELF 64-bit LSB executable, x86-64' || {
+            echo "Unexpected binary format" >&2
+            exit 1
+          }
+          max_bytes=30000000
+          size=$(stat -c%s hello-demo)
+          if [ "$size" -gt "$max_bytes" ]; then
+            echo "Binary size $size exceeds limit $max_bytes" >&2
+            exit 1
+          fi
+          sha256sum hello-demo
+
   deploy:
     runs-on: ubuntu-latest
+    needs: build-check
+    if: ${{ env.DEPLOY_ENABLED == 'true' }}
     
     steps:
       - name: Checkout code
