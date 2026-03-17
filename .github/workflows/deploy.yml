@@ -1,15 +1,17 @@
 name: Deploy to Server
 
-env:
-  # Set to "true" when you want to run the deploy job; build/test still run regardless.
-  DEPLOY_ENABLED: "false"
-
 on:
   push:
     branches:
       - main
       - master
+      - dev
   workflow_dispatch:  # 允许手动触发
+    inputs:
+      deploy_enabled:
+        description: "Run deploy job (true/false)"
+        required: false
+        default: "false"
 
 jobs:
   build-check:
@@ -52,7 +54,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     needs: build-check
-    if: ${{ env.DEPLOY_ENABLED == 'true' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_enabled == 'true') || (github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true') }}
     
     steps:
       - name: Checkout code
@@ -66,6 +68,21 @@ jobs:
       - name: Build binary
         run: |
           GOOS=linux GOARCH=amd64 go build -o hello-demo .
+
+      - name: Select deploy target (prod/dev)
+        run: |
+          branch="${GITHUB_REF##*/}"
+          if [ "$branch" = "dev" ]; then
+            echo "TARGET_HOST=${{ secrets.DEV_SERVER_HOST }}" >> $GITHUB_ENV
+            echo "TARGET_PORT=${{ secrets.DEV_SERVER_PORT || 22 }}" >> $GITHUB_ENV
+            echo "TARGET_DIR=/opt/hello-demo-dev" >> $GITHUB_ENV
+            echo "SERVICE_NAME=hello-demo-dev" >> $GITHUB_ENV
+          else
+            echo "TARGET_HOST=${{ secrets.SERVER_HOST }}" >> $GITHUB_ENV
+            echo "TARGET_PORT=${{ secrets.SERVER_PORT || 22 }}" >> $GITHUB_ENV
+            echo "TARGET_DIR=/opt/hello-demo" >> $GITHUB_ENV
+            echo "SERVICE_NAME=hello-demo" >> $GITHUB_ENV
+          fi
 
       - name: Deploy via SSH
         uses: appleboy/scp-action@v0.1.7
@@ -89,13 +106,14 @@ jobs:
             chmod +x hello-demo
             
             # 停止旧服务
-            sudo systemctl stop hello-demo || true
+            sudo systemctl stop "$SERVICE_NAME" || true
             
             # 移动新二进制文件到部署目录
-            sudo mv hello-demo /opt/hello-demo/
+            sudo mkdir -p "$TARGET_DIR"
+            sudo mv hello-demo "$TARGET_DIR"/
             
             # 启动新服务
-            sudo systemctl start hello-demo
+            sudo systemctl start "$SERVICE_NAME"
             
             # 清理临时文件
             rm -rf /tmp/hello-demo
